@@ -20,14 +20,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(401)
             self.end_headers()
             return
+        # Drain the POST body before responding, including for redirects. Closing
+        # a Linux socket with unread request data can reset the TLS connection.
+        body = self.rfile.read(int(self.headers.get('Content-Length', '0')))
         if self.path == '/slow':
             time.sleep(3)
         if self.path == '/redirect':
             self.send_response(302)
             self.send_header('Location', '/echo')
+            self.send_header('Content-Length', '0')
             self.end_headers()
             return
-        body = self.rfile.read(int(self.headers.get('Content-Length', '0')))
         response = json.dumps({
             'authorization': self.headers.get('Authorization'),
             'content_type': self.headers.get('Content-Type'),
