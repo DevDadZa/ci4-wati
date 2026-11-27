@@ -1,0 +1,38 @@
+name: Tests
+on: [push, pull_request]
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ['8.2', '8.3', '8.4']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, intl, mbstring, dom
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer validate --strict
+      - name: Test with local HTTPS fixture
+        shell: bash
+        run: |
+          fixture_dir="$(mktemp -d)"
+          openssl req -x509 -newkey rsa:2048 -nodes \
+            -keyout "$fixture_dir/key.pem" -out "$fixture_dir/cert.pem" \
+            -days 1 -subj '/CN=127.0.0.1' -addext 'subjectAltName=IP:127.0.0.1'
+          python3 -u tests/Support/https_server.py \
+            --cert "$fixture_dir/cert.pem" --key "$fixture_dir/key.pem" > "$fixture_dir/url.txt" &
+          fixture_pid=$!
+          trap 'kill "$fixture_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 50); do
+            if [ -s "$fixture_dir/url.txt" ]; then break; fi
+            sleep 0.1
+          done
+          test -s "$fixture_dir/url.txt"
+          export WATI_TEST_HTTPS_URL="$(head -n 1 "$fixture_dir/url.txt")"
+          export WATI_TEST_CA="$fixture_dir/cert.pem"
+          composer test
+      - run: composer demo
+# // Colossians 3:23 - Whatever you do, work at it with all your heart.
